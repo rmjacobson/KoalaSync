@@ -97,6 +97,18 @@
         // Multiple videos found → pick the best one
         if (candidates.length === 1) return candidates[0];
 
+        // Prime Video: exclude the browse/trailer preview player and prefer the loaded player
+        const h = window.location.hostname.toLowerCase();
+        const isPrime = h === 'primevideo.com' || h.endsWith('.primevideo.com')
+            || /(^|\.)amazon\.(com\.[a-z]{2}|co\.[a-z]{2}|[a-z]{2,})$/.test(h);
+        if (isPrime) {
+            const primeCandidates = candidates.filter(v => !v.closest('[data-testid="draper-player"]'));
+            return primeCandidates.find(v => v.videoWidth > 0)
+                ?? primeCandidates.find(v => v.currentTime > 0)
+                ?? primeCandidates[0]
+                ?? candidates[0];
+        }
+
         let best = null;
         let bestScore = -1;
         for (const v of candidates) {
@@ -294,6 +306,27 @@
                     }
                     return;
                 }
+            }
+
+            // Prime Video: Space keydown routes through the player's state machine;
+            // direct video.play() is unreliable against their internal player SDK.
+            const isPrime = host === 'primevideo.com' || host.endsWith('.primevideo.com')
+                || /(^|\.)amazon\.(com\.[a-z]{2}|co\.[a-z]{2}|[a-z]{2,})$/.test(host);
+            if (isPrime) {
+                if (action === EVENTS.PLAY || action === EVENTS.PAUSE) {
+                    const isCurrentlyPlaying = !video.paused;
+                    if ((action === EVENTS.PLAY && !isCurrentlyPlaying) || (action === EVENTS.PAUSE && isCurrentlyPlaying)) {
+                        _setSuppress(action === EVENTS.PLAY ? 'playing' : 'paused');
+                        document.dispatchEvent(new KeyboardEvent('keydown', {
+                            key: ' ', code: 'Space', keyCode: 32, bubbles: true, cancelable: true
+                        }));
+                    }
+                }
+                if (action === EVENTS.SEEK) {
+                    _setSuppress('seek');
+                    video.currentTime = data.targetTime;
+                }
+                return;
             }
 
             // Fallback for native HTML5
